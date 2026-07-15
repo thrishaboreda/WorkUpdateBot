@@ -1,8 +1,8 @@
 import os
 import requests
 
-BOT_TOKEN = os.getenv("7985129040:AAHTzfK77JNCB9E9qr7KXiMXozoeAniNSTQ")
-CHAT_ID = os.getenv("2070888445")
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 
 if not BOT_TOKEN:
     raise ValueError("TELEGRAM_BOT_TOKEN secret is missing.")
