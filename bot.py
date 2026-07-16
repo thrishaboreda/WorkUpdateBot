@@ -93,8 +93,7 @@ def process_messages():
                 continue
 
             created_at = datetime.utcnow()
-            follow_up_at = created_at + timedelta(hours=1)
-
+            follow_up_at = follow_up_at = created_at + timedelta(minutes=1)
             add_task(
                 chat_id,
                 task_name,
