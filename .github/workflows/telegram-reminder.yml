@@ -1,18 +1,27 @@
-name: Telegram Work Update Reminder
+name: Telegram Task Follow-up Bot
 
 on:
   workflow_dispatch:
 
   schedule:
-    - cron: "17 * * * *"
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: telegram-task-bot
+  cancel-in-progress: false
 
 jobs:
-  send-reminder:
+  run-bot:
     runs-on: ubuntu-latest
 
     steps:
       - name: Download repository files
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -22,8 +31,24 @@ jobs:
       - name: Install required packages
         run: pip install -r requirements.txt
 
-      - name: Send Telegram reminder
+      - name: Process tasks and follow-ups
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN}}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python bot.py
+
+      - name: Save task database
+        run: |
+          if [ -f tasks.db ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add tasks.db
+
+            if ! git diff --cached --quiet; then
+              git commit -m "Update task database"
+              git pull --rebase origin main
+              git push origin main
+            else
+              echo "No database changes to save."
+            fi
+          fi
