@@ -1,142 +1,113 @@
-import sqlite3
+import json
+import os
 from datetime import datetime
 
-DATABASE_NAME = "tasks.db"
+DATA_FILE = "tasks.json"
 
 
-def connect():
-    return sqlite3.connect(DATABASE_NAME)
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        return {
+            "last_update_id": None,
+            "next_task_id": 1,
+            "tasks": [],
+        }
+
+    with open(DATA_FILE, "r", encoding="utf-8") as file:
+        return json.load(file)
+
+
+def save_data(data):
+    with open(DATA_FILE, "w", encoding="utf-8") as file:
+        json.dump(data, file, indent=2, ensure_ascii=False)
 
 
 def create_tables():
-    with connect() as connection:
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                chat_id TEXT NOT NULL,
-                task TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'Pending',
-                created_at TEXT NOT NULL,
-                follow_up_at TEXT NOT NULL,
-                follow_up_sent INTEGER NOT NULL DEFAULT 0
-            )
-            """
-        )
-
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS bot_state (
-                key TEXT PRIMARY KEY,
-                value TEXT
-            )
-            """
+    if not os.path.exists(DATA_FILE):
+        save_data(
+            {
+                "last_update_id": None,
+                "next_task_id": 1,
+                "tasks": [],
+            }
         )
 
 
 def add_task(chat_id, task, created_at, follow_up_at):
-    with connect() as connection:
-        connection.execute(
-            """
-            INSERT INTO tasks (
-                chat_id,
-                task,
-                status,
-                created_at,
-                follow_up_at,
-                follow_up_sent
-            )
-            VALUES (?, ?, 'Pending', ?, ?, 0)
-            """,
-            (
-                str(chat_id),
-                task,
-                created_at.isoformat(),
-                follow_up_at.isoformat(),
-            ),
-        )
+    data = load_data()
+
+    new_task = {
+        "id": data["next_task_id"],
+        "chat_id": str(chat_id),
+        "task": task,
+        "status": "Pending",
+        "created_at": created_at.isoformat(),
+        "follow_up_at": follow_up_at.isoformat(),
+        "follow_up_sent": False,
+    }
+
+    data["tasks"].append(new_task)
+    data["next_task_id"] += 1
+    save_data(data)
+
+    return new_task["id"]
 
 
 def get_pending_tasks():
-    with connect() as connection:
-        connection.row_factory = sqlite3.Row
+    data = load_data()
 
-        return connection.execute(
-            """
-            SELECT *
-            FROM tasks
-            WHERE status != 'Completed'
-            ORDER BY created_at
-            """
-        ).fetchall()
+    return [
+        task
+        for task in data["tasks"]
+        if task["status"] != "Completed"
+    ]
 
 
 def get_due_tasks():
+    data = load_data()
     current_time = datetime.utcnow().isoformat()
 
-    with connect() as connection:
-        connection.row_factory = sqlite3.Row
-
-        return connection.execute(
-            """
-            SELECT *
-            FROM tasks
-            WHERE status != 'Completed'
-              AND follow_up_sent = 0
-              AND follow_up_at <= ?
-            """,
-            (current_time,),
-        ).fetchall()
+    return [
+        task
+        for task in data["tasks"]
+        if task["status"] != "Completed"
+        and not task["follow_up_sent"]
+        and task["follow_up_at"] <= current_time
+    ]
 
 
 def mark_follow_up_sent(task_id):
-    with connect() as connection:
-        connection.execute(
-            """
-            UPDATE tasks
-            SET follow_up_sent = 1
-            WHERE id = ?
-            """,
-            (task_id,),
-        )
+    data = load_data()
+
+    for task in data["tasks"]:
+        if task["id"] == task_id:
+            task["follow_up_sent"] = True
+            break
+
+    save_data(data)
 
 
 def mark_task_completed(task_id, chat_id):
-    with connect() as connection:
-        cursor = connection.execute(
-            """
-            UPDATE tasks
-            SET status = 'Completed'
-            WHERE id = ?
-              AND chat_id = ?
-            """,
-            (task_id, str(chat_id)),
-        )
+    data = load_data()
 
-        return cursor.rowcount > 0
+    for task in data["tasks"]:
+        if (
+            task["id"] == task_id
+            and str(task["chat_id"]) == str(chat_id)
+            and task["status"] != "Completed"
+        ):
+            task["status"] = "Completed"
+            save_data(data)
+            return True
+
+    return False
 
 
 def get_last_update_id():
-    with connect() as connection:
-        row = connection.execute(
-            """
-            SELECT value
-            FROM bot_state
-            WHERE key = 'last_update_id'
-            """
-        ).fetchone()
-
-        return int(row[0]) if row else None
+    return load_data().get("last_update_id")
 
 
 def save_last_update_id(update_id):
-    with connect() as connection:
-        connection.execute(
-            """
-            INSERT INTO bot_state (key, value)
-            VALUES ('last_update_id', ?)
-            ON CONFLICT(key)
-            DO UPDATE SET value = excluded.value
-            """,
-            (str(update_id),),
-        )
+    data = load_data()
+    data["last_update_id"] = update_id
+    save_data(data)
